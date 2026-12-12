@@ -1,119 +1,43 @@
-# Next.js SaaS Starter
+# Ridgeline
 
-This is a starter template for building a SaaS application using **Next.js** with support for authentication, Stripe integration for payments, and a dashboard for logged-in users.
+Ridgeline is a sample SaaS app for finding, planning and sharing hiking trails. It connects [Fullstory](https://www.fullstory.com/) and Jira so that every support ticket arrives with a replay of what the customer was doing, and a bug found in that replay can go straight to engineering.
 
-**Demo: [https://next-saas-start.vercel.app/](https://next-saas-start.vercel.app/)**
+Built on the [Next.js SaaS Starter](https://github.com/nextjs/saas-starter), with its database and billing replaced by in-memory mocks.
 
-## Features
+## The flow
 
-- Marketing landing page (`/`) with animated Terminal element
-- Pricing page (`/pricing`) which connects to Stripe Checkout
-- Dashboard pages with CRUD operations on users/teams
-- Basic RBAC with Owner and Member roles
-- Subscription management with Stripe Customer Portal
-- Email/password authentication with JWTs stored to cookies
-- Global middleware to protect logged-in routes
-- Local middleware to protect Server Actions or validate Zod schemas
-- Activity logging system for any user events
+1. **The customer hits a problem.** Fullstory is capturing the session, the customer is identified, and key actions (like an upgrade failing) are recorded as custom events.
+2. **The customer asks for help.** They open **Support** in the dashboard, pick a category and describe the problem.
+3. **The app grabs a replay link.** On submit, the browser asks Fullstory for a link to that exact moment in the session.
+4. **A ticket is created in Jira.** The server creates a Jira Service Management request with the customer, their plan, the replay link, the category and the customer's own words.
+5. **Support opens the replay.** Instead of asking the customer what happened, the agent watches it.
+6. **A bug goes to engineering.** From the replay, the agent uses Fullstory's Jira integration to create a bug in the engineering project, linked back to the session.
+7. **The two tickets are linked.** The engineering bug is linked to the support ticket, so support can follow the fix and update the customer.
 
-## Tech Stack
+## Fullstory
 
-- **Framework**: [Next.js](https://nextjs.org/)
-- **Database**: [Postgres](https://www.postgresql.org/)
-- **ORM**: [Drizzle](https://orm.drizzle.team/)
-- **Payments**: [Stripe](https://stripe.com/)
-- **UI Library**: [shadcn/ui](https://ui.shadcn.com/)
+The app uses the Fullstory Browser SDK (`@fullstory/browser`):
 
-## Getting Started
+- **Capture:** initialized once per page load in `app/fullstory-init.tsx`.
+- **Identity:** each signed-in user is identified by their internal user ID, with email, name and plan as user properties. Sign-out returns the session to anonymous.
+- **Custom events:** sent through `lib/track.ts` from a fixed list: `Pricing Viewed`, `Plan Selected`, `Upgrade Started`, `Upgrade Completed`, `Upgrade Failed` (with error code and step) and `Team Invite Sent`.
+- **Replay link:** `getSessionAsync` returns a link to the current moment of the session. If capture isn't running, the ticket is still created without one.
+- **Privacy:** passwords are excluded from capture, and email fields and the support message are masked.
 
-```bash
-git clone https://github.com/nextjs/saas-starter
-cd saas-starter
-pnpm install
-```
+## Jira
 
-## Running Locally
+`POST /api/support-ticket` creates the support ticket through the Jira Service Management REST API (`lib/jira.ts`):
 
-[Install](https://docs.stripe.com/stripe-cli) and log in to your Stripe account:
+- The customer's identity and plan come from their session on the server, not from the form.
+- Replay links are accepted only if they point to Fullstory.
+- The customer's text is added as plain text, so it can't add formatting or links to the ticket.
+- Jira credentials stay on the server and are never sent to the browser.
+- Each user can create up to 5 tickets every 10 minutes.
 
-```bash
-stripe login
-```
+## Fullstory for Jira
 
-Use the included setup script to create your `.env` file:
+Sending a bug to engineering uses Fullstory's native Jira integration, which is configured in Fullstory rather than in this code. From a session replay, an issue can be created in a Jira project with a link back to the moment in the session, so engineering sees exactly what the customer saw.
 
-```bash
-pnpm db:setup
-```
+## License
 
-Run the database migrations and seed the database with a default user and team:
-
-```bash
-pnpm db:migrate
-pnpm db:seed
-```
-
-This will create the following user and team:
-
-- User: `test@test.com`
-- Password: `admin123`
-
-You can also create new users through the `/sign-up` route.
-
-Finally, run the Next.js development server:
-
-```bash
-pnpm dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser to see the app in action.
-
-You can listen for Stripe webhooks locally through their CLI to handle subscription change events:
-
-```bash
-stripe listen --forward-to localhost:3000/api/stripe/webhook
-```
-
-## Testing Payments
-
-To test Stripe payments, use the following test card details:
-
-- Card Number: `4242 4242 4242 4242`
-- Expiration: Any future date
-- CVC: Any 3-digit number
-
-## Going to Production
-
-When you're ready to deploy your SaaS application to production, follow these steps:
-
-### Set up a production Stripe webhook
-
-1. Go to the Stripe Dashboard and create a new webhook for your production environment.
-2. Set the endpoint URL to your production API route (e.g., `https://yourdomain.com/api/stripe/webhook`).
-3. Select the events you want to listen for (e.g., `checkout.session.completed`, `customer.subscription.updated`).
-
-### Deploy to Vercel
-
-1. Push your code to a GitHub repository.
-2. Connect your repository to [Vercel](https://vercel.com/) and deploy it.
-3. Follow the Vercel deployment process, which will guide you through setting up your project.
-
-### Add environment variables
-
-In your Vercel project settings (or during deployment), add all the necessary environment variables. Make sure to update the values for the production environment, including:
-
-1. `BASE_URL`: Set this to your production domain.
-2. `STRIPE_SECRET_KEY`: Use your Stripe secret key for the production environment.
-3. `STRIPE_WEBHOOK_SECRET`: Use the webhook secret from the production webhook you created in step 1.
-4. `POSTGRES_URL`: Set this to your production database URL.
-5. `AUTH_SECRET`: Set this to a random string. `openssl rand -base64 32` will generate one.
-
-## Other Templates
-
-While this template is intentionally minimal and to be used as a learning resource, there are other paid versions in the community which are more full-featured:
-
-- https://achromatic.dev
-- https://shipfa.st
-- https://makerkit.dev
-- https://zerotoshipped.com
-- https://turbostarter.dev
+MIT. See [LICENSE](LICENSE).
