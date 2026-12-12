@@ -114,6 +114,8 @@ export const activityLogsRelations = relations(activityLogs, ({ one }) => ({
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
+// The only user fields ever sent to the browser.
+export type PublicUser = Pick<User, 'id' | 'name' | 'email' | 'role'>;
 export type Team = typeof teams.$inferSelect;
 export type NewTeam = typeof teams.$inferInsert;
 export type TeamMember = typeof teamMembers.$inferSelect;

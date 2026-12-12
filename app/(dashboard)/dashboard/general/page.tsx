@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Loader2 } from 'lucide-react';
 import { updateAccount } from '@/app/(login)/actions';
-import { User } from '@/lib/db/schema';
+import { PublicUser } from '@/lib/db/schema';
 import useSWR from 'swr';
 import { Suspense } from 'react';
 
@@ -52,6 +52,7 @@ function AccountForm({
           id="email"
           name="email"
           type="email"
+          className="fs-mask"
           placeholder="Enter your email"
           defaultValue={emailValue}
           required
@@ -62,7 +63,7 @@ function AccountForm({
 }
 
 function AccountFormWithData({ state }: { state: ActionState }) {
-  const { data: user } = useSWR<User>('/api/user', fetcher);
+  const { data: user } = useSWR<PublicUser>('/api/user', fetcher);
   return (
     <AccountForm
       state={state}
@@ -101,7 +102,7 @@ export default function GeneralPage() {
             )}
             <Button
               type="submit"
-              className="bg-orange-500 hover:bg-orange-600 text-white"
+              className="bg-trail-500 hover:bg-trail-600 text-white"
               disabled={isPending}
             >
               {isPending ? (

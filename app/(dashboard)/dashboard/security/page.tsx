@@ -52,6 +52,7 @@ export default function SecurityPage() {
                 id="current-password"
                 name="currentPassword"
                 type="password"
+                className="fs-exclude"
                 autoComplete="current-password"
                 required
                 minLength={8}
@@ -67,6 +68,7 @@ export default function SecurityPage() {
                 id="new-password"
                 name="newPassword"
                 type="password"
+                className="fs-exclude"
                 autoComplete="new-password"
                 required
                 minLength={8}
@@ -82,6 +84,7 @@ export default function SecurityPage() {
                 id="confirm-password"
                 name="confirmPassword"
                 type="password"
+                className="fs-exclude"
                 required
                 minLength={8}
                 maxLength={100}
@@ -96,7 +99,7 @@ export default function SecurityPage() {
             )}
             <Button
               type="submit"
-              className="bg-orange-500 hover:bg-orange-600 text-white"
+              className="bg-trail-500 hover:bg-trail-600 text-white"
               disabled={isPasswordPending}
             >
               {isPasswordPending ? (
@@ -132,6 +135,7 @@ export default function SecurityPage() {
                 id="delete-password"
                 name="password"
                 type="password"
+                className="fs-exclude"
                 required
                 minLength={8}
                 maxLength={100}

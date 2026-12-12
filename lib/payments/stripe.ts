@@ -1,16 +1,43 @@
-import Stripe from 'stripe';
+// Mock payments: no Stripe account or network calls. Upgrading just marks the
+// team as subscribed to the chosen plan, except for the staged bug below.
 import { redirect } from 'next/navigation';
 import { Team } from '@/lib/db/schema';
-import {
-  getTeamByStripeCustomerId,
-  getUser,
-  updateTeamSubscription
-} from '@/lib/db/queries';
+import { getUser, updateTeamSubscription } from '@/lib/db/queries';
 
-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2025-04-30.basil'
-});
+export const MOCK_PLANS = [
+  { productId: 'prod_mock_base', priceId: 'price_mock_base', name: 'Base', description: 'Base subscription plan', unitAmount: 800 },
+  { productId: 'prod_mock_plus', priceId: 'price_mock_plus', name: 'Plus', description: 'Plus subscription plan', unitAmount: 1200 }
+];
 
+export type UpgradeResult =
+  | { ok: true; plan: string; price: number }
+  | { ok: false; plan: string; code: number; step: string };
+
+// Called by POST /api/upgrade. STAGED BUG for the demo: upgrading to Plus
+// always fails at the payment step with a 500.
+export async function upgradeTeam(
+  team: Team,
+  priceId: string
+): Promise<UpgradeResult | null> {
+  const plan = MOCK_PLANS.find((p) => p.priceId === priceId);
+  if (!plan) return null;
+
+  if (plan.name === 'Plus') {
+    return { ok: false, plan: plan.name, code: 500, step: 'payment' };
+  }
+
+  await updateTeamSubscription(team.id, {
+    stripeSubscriptionId: `sub_mock_${team.id}`,
+    stripeProductId: plan.productId,
+    planName: plan.name,
+    subscriptionStatus: 'trialing'
+  });
+  return { ok: true, plan: plan.name, price: plan.unitAmount / 100 };
+}
+
+// Used after sign-in or sign-up that started from a pricing button. Upgrades
+// happen only from the pricing page (so the upgrade events are tracked), so a
+// signed-in user is sent back there to pick the plan again.
 export async function createCheckoutSession({
   team,
   priceId
@@ -24,159 +51,34 @@ export async function createCheckoutSession({
     redirect(`/sign-up?redirect=checkout&priceId=${priceId}`);
   }
 
-  const session = await stripe.checkout.sessions.create({
-    payment_method_types: ['card'],
-    line_items: [
-      {
-        price: priceId,
-        quantity: 1
-      }
-    ],
-    mode: 'subscription',
-    success_url: `${process.env.BASE_URL}/api/stripe/checkout?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${process.env.BASE_URL}/pricing`,
-    customer: team.stripeCustomerId || undefined,
-    client_reference_id: user.id.toString(),
-    allow_promotion_codes: true,
-    subscription_data: {
-      trial_period_days: 14
-    }
-  });
-
-  redirect(session.url!);
+  redirect('/pricing');
 }
 
 export async function createCustomerPortalSession(team: Team) {
-  if (!team.stripeCustomerId || !team.stripeProductId) {
+  if (!team.stripeProductId) {
     redirect('/pricing');
   }
-
-  let configuration: Stripe.BillingPortal.Configuration;
-  const configurations = await stripe.billingPortal.configurations.list();
-
-  if (configurations.data.length > 0) {
-    configuration = configurations.data[0];
-  } else {
-    const product = await stripe.products.retrieve(team.stripeProductId);
-    if (!product.active) {
-      throw new Error("Team's product is not active in Stripe");
-    }
-
-    const prices = await stripe.prices.list({
-      product: product.id,
-      active: true
-    });
-    if (prices.data.length === 0) {
-      throw new Error("No active prices found for the team's product");
-    }
-
-    configuration = await stripe.billingPortal.configurations.create({
-      business_profile: {
-        headline: 'Manage your subscription'
-      },
-      features: {
-        subscription_update: {
-          enabled: true,
-          default_allowed_updates: ['price', 'quantity', 'promotion_code'],
-          proration_behavior: 'create_prorations',
-          products: [
-            {
-              product: product.id,
-              prices: prices.data.map((price) => price.id)
-            }
-          ]
-        },
-        subscription_cancel: {
-          enabled: true,
-          mode: 'at_period_end',
-          cancellation_reason: {
-            enabled: true,
-            options: [
-              'too_expensive',
-              'missing_features',
-              'switched_service',
-              'unused',
-              'other'
-            ]
-          }
-        },
-        payment_method_update: {
-          enabled: true
-        }
-      }
-    });
-  }
-
-  return stripe.billingPortal.sessions.create({
-    customer: team.stripeCustomerId,
-    return_url: `${process.env.BASE_URL}/dashboard`,
-    configuration: configuration.id
-  });
-}
-
-export async function handleSubscriptionChange(
-  subscription: Stripe.Subscription
-) {
-  const customerId = subscription.customer as string;
-  const subscriptionId = subscription.id;
-  const status = subscription.status;
-
-  const team = await getTeamByStripeCustomerId(customerId);
-
-  if (!team) {
-    console.error('Team not found for Stripe customer:', customerId);
-    return;
-  }
-
-  if (status === 'active' || status === 'trialing') {
-    const plan = subscription.items.data[0]?.plan;
-    await updateTeamSubscription(team.id, {
-      stripeSubscriptionId: subscriptionId,
-      stripeProductId: plan?.product as string,
-      planName: (plan?.product as Stripe.Product).name,
-      subscriptionStatus: status
-    });
-  } else if (status === 'canceled' || status === 'unpaid') {
-    await updateTeamSubscription(team.id, {
-      stripeSubscriptionId: null,
-      stripeProductId: null,
-      planName: null,
-      subscriptionStatus: status
-    });
-  }
+  // No real billing portal in mock mode; send the user to the pricing page
+  // to switch plans.
+  return { url: '/pricing' };
 }
 
 export async function getStripePrices() {
-  const prices = await stripe.prices.list({
-    expand: ['data.product'],
-    active: true,
-    type: 'recurring'
-  });
-
-  return prices.data.map((price) => ({
-    id: price.id,
-    productId:
-      typeof price.product === 'string' ? price.product : price.product.id,
-    unitAmount: price.unit_amount,
-    currency: price.currency,
-    interval: price.recurring?.interval,
-    trialPeriodDays: price.recurring?.trial_period_days
+  return MOCK_PLANS.map((p) => ({
+    id: p.priceId,
+    productId: p.productId,
+    unitAmount: p.unitAmount,
+    currency: 'usd',
+    interval: 'month' as const,
+    trialPeriodDays: 7
   }));
 }
 
 export async function getStripeProducts() {
-  const products = await stripe.products.list({
-    active: true,
-    expand: ['data.default_price']
-  });
-
-  return products.data.map((product) => ({
-    id: product.id,
-    name: product.name,
-    description: product.description,
-    defaultPriceId:
-      typeof product.default_price === 'string'
-        ? product.default_price
-        : product.default_price?.id
+  return MOCK_PLANS.map((p) => ({
+    id: p.productId,
+    name: p.name,
+    description: p.description,
+    defaultPriceId: p.priceId
   }));
 }

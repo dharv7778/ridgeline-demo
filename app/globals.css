@@ -57,6 +57,36 @@
   --radius-sm: calc(var(--radius) - 4px);
 }
 
+/* Brand palette: forest green, cream, trail orange. */
+@theme {
+  --color-forest-50: #f0f5f1;
+  --color-forest-100: #dde9e0;
+  --color-forest-200: #bcd3c2;
+  --color-forest-300: #8fb39a;
+  --color-forest-400: #5f8c6c;
+  --color-forest-500: #3f6f4f;
+  --color-forest-600: #2f5a3f;
+  --color-forest-700: #264a34;
+  --color-forest-800: #1f3d2b;
+  --color-forest-900: #183024;
+
+  --color-cream-50: #fdfaf3;
+  --color-cream-100: #f7f1e3;
+  --color-cream-200: #ede3cc;
+  --color-cream-300: #e0d2b1;
+
+  --color-trail-50: #fdf3ec;
+  --color-trail-100: #fae0cf;
+  --color-trail-200: #f4c1a0;
+  --color-trail-300: #ec9d6c;
+  --color-trail-400: #e07d43;
+  --color-trail-500: #c95f24;
+  --color-trail-600: #b04f1c;
+  --color-trail-700: #8f3f17;
+  --color-trail-800: #723315;
+  --color-trail-900: #5c2b13;
+}
+
 /*
   The default border color has changed to `currentColor` in Tailwind CSS v4,
   so we've added these compatibility styles to make sure everything still
@@ -174,19 +204,19 @@
   --card-foreground: hsl(240 10% 3.9%);
   --popover: hsl(0 0% 100%);
   --popover-foreground: hsl(240 10% 3.9%);
-  --primary: hsl(240 5.9% 10%);
-  --primary-foreground: hsl(0 0% 98%);
-  --secondary: hsl(240 4.8% 95.9%);
-  --secondary-foreground: hsl(240 5.9% 10%);
-  --muted: hsl(240 4.8% 95.9%);
+  --primary: hsl(144 32.6% 18%); /* forest-800 */
+  --primary-foreground: hsl(42 71.4% 97.3%); /* cream-50 */
+  --secondary: hsl(42 55.6% 92.9%); /* cream-100 */
+  --secondary-foreground: hsl(144 32.6% 18%);
+  --muted: hsl(42 55.6% 92.9%);
   --muted-foreground: hsl(240 3.8% 46.1%);
-  --accent: hsl(240 4.8% 95.9%);
-  --accent-foreground: hsl(240 5.9% 10%);
+  --accent: hsl(42 55.6% 92.9%);
+  --accent-foreground: hsl(144 32.6% 18%);
   --destructive: hsl(0 84.2% 60.2%);
   --destructive-foreground: hsl(0 0% 98%);
   --border: hsl(240 5.9% 90%);
   --input: hsl(240 5.9% 90%);
-  --ring: hsl(240 10% 3.9%);
+  --ring: hsl(142 31.4% 26.9%); /* forest-600 */
   --chart-1: hsl(12 76% 61%);
   --chart-2: hsl(173 58% 39%);
   --chart-3: hsl(197 37% 24%);

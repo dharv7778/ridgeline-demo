@@ -10,8 +10,9 @@ import {
   CardFooter
 } from '@/components/ui/card';
 import { customerPortalAction } from '@/lib/payments/actions';
-import { useActionState } from 'react';
-import { TeamDataWithMembers, User } from '@/lib/db/schema';
+import { useActionState, useEffect, useRef } from 'react';
+import { track } from '@/lib/track';
+import { TeamDataWithMembers, User, PublicUser } from '@/lib/db/schema';
 import { removeTeamMember, inviteTeamMember } from '@/app/(login)/actions';
 import useSWR from 'swr';
 import { Suspense } from 'react';
@@ -23,6 +24,7 @@ import { Loader2, PlusCircle } from 'lucide-react';
 type ActionState = {
   error?: string;
   success?: string;
+  role?: string;
 };
 
 const fetcher = (url: string) => fetch(url).then((res) => res.json());
@@ -188,12 +190,22 @@ function InviteTeamMemberSkeleton() {
 }
 
 function InviteTeamMember() {
-  const { data: user } = useSWR<User>('/api/user', fetcher);
+  const { data: user } = useSWR<PublicUser>('/api/user', fetcher);
   const isOwner = user?.role === 'owner';
   const [inviteState, inviteAction, isInvitePending] = useActionState<
     ActionState,
     FormData
   >(inviteTeamMember, {});
+
+  // One event per successful invite. The ref stops React Strict Mode's double
+  // effect run from sending the same result twice.
+  const trackedInvite = useRef<ActionState | null>(null);
+  useEffect(() => {
+    if (!inviteState.success || !inviteState.role) return;
+    if (trackedInvite.current === inviteState) return;
+    trackedInvite.current = inviteState;
+    track('Team Invite Sent', { role: inviteState.role });
+  }, [inviteState]);
 
   return (
     <Card>
@@ -210,6 +222,7 @@ function InviteTeamMember() {
               id="email"
               name="email"
               type="email"
+              className="fs-mask"
               placeholder="Enter email"
               required
               disabled={!isOwner}
@@ -241,7 +254,7 @@ function InviteTeamMember() {
           )}
           <Button
             type="submit"
-            className="bg-orange-500 hover:bg-orange-600 text-white"
+            className="bg-trail-500 hover:bg-trail-600 text-white"
             disabled={isInvitePending || !isOwner}
           >
             {isInvitePending ? (

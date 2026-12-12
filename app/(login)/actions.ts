@@ -1,21 +1,8 @@
 'use server';
 
 import { z } from 'zod';
-import { and, eq, sql } from 'drizzle-orm';
-import { db } from '@/lib/db/drizzle';
-import {
-  User,
-  users,
-  teams,
-  teamMembers,
-  activityLogs,
-  type NewUser,
-  type NewTeam,
-  type NewTeamMember,
-  type NewActivityLog,
-  ActivityType,
-  invitations
-} from '@/lib/db/schema';
+import { User, Team, ActivityType } from '@/lib/db/schema';
+import { store, nextId } from '@/lib/db/mock-store';
 import { comparePasswords, hashPassword, setSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
@@ -35,13 +22,14 @@ async function logActivity(
   if (teamId === null || teamId === undefined) {
     return;
   }
-  const newActivity: NewActivityLog = {
+  store.activityLogs.push({
+    id: nextId(),
     teamId,
     userId,
     action: type,
+    timestamp: new Date(),
     ipAddress: ipAddress || ''
-  };
-  await db.insert(activityLogs).values(newActivity);
+  });
 }
 
 const signInSchema = z.object({
@@ -52,18 +40,9 @@ const signInSchema = z.object({
 export const signIn = validatedAction(signInSchema, async (data, formData) => {
   const { email, password } = data;
 
-  const userWithTeam = await db
-    .select({
-      user: users,
-      team: teams
-    })
-    .from(users)
-    .leftJoin(teamMembers, eq(users.id, teamMembers.userId))
-    .leftJoin(teams, eq(teamMembers.teamId, teams.id))
-    .where(eq(users.email, email))
-    .limit(1);
+  const foundUser = store.users.find((u) => u.email === email);
 
-  if (userWithTeam.length === 0) {
+  if (!foundUser) {
     return {
       error: 'Invalid email or password. Please try again.',
       email,
@@ -71,7 +50,9 @@ export const signIn = validatedAction(signInSchema, async (data, formData) => {
     };
   }
 
-  const { user: foundUser, team: foundTeam } = userWithTeam[0];
+  const membership = store.teamMembers.find((m) => m.userId === foundUser.id);
+  const foundTeam =
+    store.teams.find((t) => t.id === membership?.teamId) ?? null;
 
   const isPasswordValid = await comparePasswords(
     password,
@@ -109,13 +90,7 @@ const signUpSchema = z.object({
 export const signUp = validatedAction(signUpSchema, async (data, formData) => {
   const { email, password, inviteId } = data;
 
-  const existingUser = await db
-    .select()
-    .from(users)
-    .where(eq(users.email, email))
-    .limit(1);
-
-  if (existingUser.length > 0) {
+  if (store.users.some((u) => u.email === email)) {
     return {
       error: 'Failed to create user. Please try again.',
       email,
@@ -123,76 +98,57 @@ export const signUp = validatedAction(signUpSchema, async (data, formData) => {
     };
   }
 
-  const passwordHash = await hashPassword(password);
-
-  const newUser: NewUser = {
+  const now = new Date();
+  const createdUser: User = {
+    id: nextId(),
+    name: null,
     email,
-    passwordHash,
-    role: 'owner' // Default role, will be overridden if there's an invitation
+    passwordHash: await hashPassword(password),
+    role: 'owner', // Default role, will be overridden if there's an invitation
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null
   };
-
-  const [createdUser] = await db.insert(users).values(newUser).returning();
-
-  if (!createdUser) {
-    return {
-      error: 'Failed to create user. Please try again.',
-      email,
-      password
-    };
-  }
+  store.users.push(createdUser);
 
   let teamId: number;
   let userRole: string;
-  let createdTeam: typeof teams.$inferSelect | null = null;
+  let createdTeam: Team | null = null;
 
   if (inviteId) {
     // Check if there's a valid invitation
-    const [invitation] = await db
-      .select()
-      .from(invitations)
-      .where(
-        and(
-          eq(invitations.id, parseInt(inviteId)),
-          eq(invitations.email, email),
-          eq(invitations.status, 'pending')
-        )
-      )
-      .limit(1);
+    const invitation = store.invitations.find(
+      (i) =>
+        i.id === parseInt(inviteId) &&
+        i.email === email &&
+        i.status === 'pending'
+    );
 
     if (invitation) {
       teamId = invitation.teamId;
       userRole = invitation.role;
-
-      await db
-        .update(invitations)
-        .set({ status: 'accepted' })
-        .where(eq(invitations.id, invitation.id));
+      invitation.status = 'accepted';
 
       await logActivity(teamId, createdUser.id, ActivityType.ACCEPT_INVITATION);
 
-      [createdTeam] = await db
-        .select()
-        .from(teams)
-        .where(eq(teams.id, teamId))
-        .limit(1);
+      createdTeam = store.teams.find((t) => t.id === teamId) ?? null;
     } else {
       return { error: 'Invalid or expired invitation.', email, password };
     }
   } else {
     // Create a new team if there's no invitation
-    const newTeam: NewTeam = {
-      name: `${email}'s Team`
+    createdTeam = {
+      id: nextId(),
+      name: `${email}'s Team`,
+      createdAt: now,
+      updatedAt: now,
+      stripeCustomerId: null,
+      stripeSubscriptionId: null,
+      stripeProductId: null,
+      planName: null,
+      subscriptionStatus: null
     };
-
-    [createdTeam] = await db.insert(teams).values(newTeam).returning();
-
-    if (!createdTeam) {
-      return {
-        error: 'Failed to create team. Please try again.',
-        email,
-        password
-      };
-    }
+    store.teams.push(createdTeam);
 
     teamId = createdTeam.id;
     userRole = 'owner';
@@ -200,14 +156,15 @@ export const signUp = validatedAction(signUpSchema, async (data, formData) => {
     await logActivity(teamId, createdUser.id, ActivityType.CREATE_TEAM);
   }
 
-  const newTeamMember: NewTeamMember = {
+  store.teamMembers.push({
+    id: nextId(),
     userId: createdUser.id,
-    teamId: teamId,
-    role: userRole
-  };
+    teamId,
+    role: userRole,
+    joinedAt: now
+  });
 
   await Promise.all([
-    db.insert(teamMembers).values(newTeamMember),
     logActivity(teamId, createdUser.id, ActivityType.SIGN_UP),
     setSession(createdUser)
   ]);
@@ -274,13 +231,13 @@ export const updatePassword = validatedActionWithUser(
     const newPasswordHash = await hashPassword(newPassword);
     const userWithTeam = await getUserWithTeam(user.id);
 
-    await Promise.all([
-      db
-        .update(users)
-        .set({ passwordHash: newPasswordHash })
-        .where(eq(users.id, user.id)),
-      logActivity(userWithTeam?.teamId, user.id, ActivityType.UPDATE_PASSWORD)
-    ]);
+    const stored = store.users.find((u) => u.id === user.id);
+    if (stored) stored.passwordHash = newPasswordHash;
+    await logActivity(
+      userWithTeam?.teamId,
+      user.id,
+      ActivityType.UPDATE_PASSWORD
+    );
 
     return {
       success: 'Password updated successfully.'
@@ -314,23 +271,16 @@ export const deleteAccount = validatedActionWithUser(
     );
 
     // Soft delete
-    await db
-      .update(users)
-      .set({
-        deletedAt: sql`CURRENT_TIMESTAMP`,
-        email: sql`CONCAT(email, '-', id, '-deleted')` // Ensure email uniqueness
-      })
-      .where(eq(users.id, user.id));
+    const stored = store.users.find((u) => u.id === user.id);
+    if (stored) {
+      stored.deletedAt = new Date();
+      stored.email = `${stored.email}-${stored.id}-deleted`; // Ensure email uniqueness
+    }
 
     if (userWithTeam?.teamId) {
-      await db
-        .delete(teamMembers)
-        .where(
-          and(
-            eq(teamMembers.userId, user.id),
-            eq(teamMembers.teamId, userWithTeam.teamId)
-          )
-        );
+      store.teamMembers = store.teamMembers.filter(
+        (m) => !(m.userId === user.id && m.teamId === userWithTeam.teamId)
+      );
     }
 
     (await cookies()).delete('session');
@@ -349,10 +299,13 @@ export const updateAccount = validatedActionWithUser(
     const { name, email } = data;
     const userWithTeam = await getUserWithTeam(user.id);
 
-    await Promise.all([
-      db.update(users).set({ name, email }).where(eq(users.id, user.id)),
-      logActivity(userWithTeam?.teamId, user.id, ActivityType.UPDATE_ACCOUNT)
-    ]);
+    const stored = store.users.find((u) => u.id === user.id);
+    if (stored) Object.assign(stored, { name, email });
+    await logActivity(
+      userWithTeam?.teamId,
+      user.id,
+      ActivityType.UPDATE_ACCOUNT
+    );
 
     return { name, success: 'Account updated successfully.' };
   }
@@ -372,14 +325,9 @@ export const removeTeamMember = validatedActionWithUser(
       return { error: 'User is not part of a team' };
     }
 
-    await db
-      .delete(teamMembers)
-      .where(
-        and(
-          eq(teamMembers.id, memberId),
-          eq(teamMembers.teamId, userWithTeam.teamId)
-        )
-      );
+    store.teamMembers = store.teamMembers.filter(
+      (m) => !(m.id === memberId && m.teamId === userWithTeam.teamId)
+    );
 
     await logActivity(
       userWithTeam.teamId,
@@ -405,55 +353,43 @@ export const inviteTeamMember = validatedActionWithUser(
     if (!userWithTeam?.teamId) {
       return { error: 'User is not part of a team' };
     }
+    const teamId = userWithTeam.teamId;
 
-    const existingMember = await db
-      .select()
-      .from(users)
-      .leftJoin(teamMembers, eq(users.id, teamMembers.userId))
-      .where(
-        and(eq(users.email, email), eq(teamMembers.teamId, userWithTeam.teamId))
-      )
-      .limit(1);
+    const existingMember = store.teamMembers.some(
+      (m) =>
+        m.teamId === teamId &&
+        store.users.find((u) => u.id === m.userId)?.email === email
+    );
 
-    if (existingMember.length > 0) {
+    if (existingMember) {
       return { error: 'User is already a member of this team' };
     }
 
     // Check if there's an existing invitation
-    const existingInvitation = await db
-      .select()
-      .from(invitations)
-      .where(
-        and(
-          eq(invitations.email, email),
-          eq(invitations.teamId, userWithTeam.teamId),
-          eq(invitations.status, 'pending')
-        )
-      )
-      .limit(1);
+    const existingInvitation = store.invitations.some(
+      (i) => i.email === email && i.teamId === teamId && i.status === 'pending'
+    );
 
-    if (existingInvitation.length > 0) {
+    if (existingInvitation) {
       return { error: 'An invitation has already been sent to this email' };
     }
 
     // Create a new invitation
-    await db.insert(invitations).values({
-      teamId: userWithTeam.teamId,
+    store.invitations.push({
+      id: nextId(),
+      teamId,
       email,
       role,
       invitedBy: user.id,
+      invitedAt: new Date(),
       status: 'pending'
     });
 
-    await logActivity(
-      userWithTeam.teamId,
-      user.id,
-      ActivityType.INVITE_TEAM_MEMBER
-    );
+    await logActivity(teamId, user.id, ActivityType.INVITE_TEAM_MEMBER);
 
     // TODO: Send invitation email and include ?inviteId={id} to sign-up URL
     // await sendInvitationEmail(email, userWithTeam.team.name, role)
 
-    return { success: 'Invitation sent successfully' };
+    return { success: 'Invitation sent successfully', role };
   }
 );

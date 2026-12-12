@@ -1,7 +1,7 @@
-import { checkoutAction } from '@/lib/payments/actions';
 import { Check } from 'lucide-react';
 import { getStripePrices, getStripeProducts } from '@/lib/payments/stripe';
-import { SubmitButton } from './submit-button';
+import { UpgradeButton } from './upgrade-button';
+import { PricingViewed } from './pricing-viewed';
 
 // Prices are fresh for one hour max
 export const revalidate = 3600;
@@ -20,6 +20,7 @@ export default async function PricingPage() {
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <PricingViewed />
       <div className="grid md:grid-cols-2 gap-8 max-w-xl mx-auto">
         <PricingCard
           name={basePlan?.name || 'Base'}
@@ -27,9 +28,8 @@ export default async function PricingPage() {
           interval={basePrice?.interval || 'month'}
           trialDays={basePrice?.trialPeriodDays || 7}
           features={[
-            'Unlimited Usage',
-            'Unlimited Workspace Members',
-            'Email Support',
+            'Unlimited trail maps',
+            'Plan trips with your whole crew',
           ]}
           priceId={basePrice?.id}
         />
@@ -40,8 +40,8 @@ export default async function PricingPage() {
           trialDays={plusPrice?.trialPeriodDays || 7}
           features={[
             'Everything in Base, and:',
-            'Early Access to New Features',
-            '24/7 Support + Slack Access',
+            'Offline maps and live trail conditions',
+            '24/7 support from our trail team',
           ]}
           priceId={plusPrice?.id}
         />
@@ -80,15 +80,14 @@ function PricingCard({
       <ul className="space-y-4 mb-8">
         {features.map((feature, index) => (
           <li key={index} className="flex items-start">
-            <Check className="h-5 w-5 text-orange-500 mr-2 mt-0.5 flex-shrink-0" />
+            <Check className="h-5 w-5 text-trail-500 mr-2 mt-0.5 flex-shrink-0" />
             <span className="text-gray-700">{feature}</span>
           </li>
         ))}
       </ul>
-      <form action={checkoutAction}>
-        <input type="hidden" name="priceId" value={priceId} />
-        <SubmitButton />
-      </form>
+      {priceId && (
+        <UpgradeButton plan={name} price={price / 100} priceId={priceId} />
+      )}
     </div>
   );
 }

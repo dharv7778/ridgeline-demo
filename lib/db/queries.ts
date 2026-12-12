@@ -1,8 +1,7 @@
-import { desc, and, eq, isNull } from 'drizzle-orm';
-import { db } from './drizzle';
-import { activityLogs, teamMembers, teams, users } from './schema';
+import { store } from './mock-store';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth/session';
+import type { PublicUser } from './schema';
 
 export async function getUser() {
   const sessionCookie = (await cookies()).get('session');
@@ -10,7 +9,9 @@ export async function getUser() {
     return null;
   }
 
-  const sessionData = await verifyToken(sessionCookie.value);
+  const sessionData = await verifyToken(sessionCookie.value).catch(
+    () => null
+  );
   if (
     !sessionData ||
     !sessionData.user ||
@@ -23,27 +24,23 @@ export async function getUser() {
     return null;
   }
 
-  const user = await db
-    .select()
-    .from(users)
-    .where(and(eq(users.id, sessionData.user.id), isNull(users.deletedAt)))
-    .limit(1);
+  const user = store.users.find(
+    (u) => u.id === sessionData.user.id && !u.deletedAt
+  );
+  return user ?? null;
+}
 
-  if (user.length === 0) {
-    return null;
-  }
-
-  return user[0];
+// The signed-in user with only the fields the browser needs. Use this for
+// anything sent to the client; never send getUser() (it has the password hash).
+export async function getPublicUser(): Promise<PublicUser | null> {
+  const user = await getUser();
+  if (!user) return null;
+  const { id, name, email, role } = user;
+  return { id, name, email, role };
 }
 
 export async function getTeamByStripeCustomerId(customerId: string) {
-  const result = await db
-    .select()
-    .from(teams)
-    .where(eq(teams.stripeCustomerId, customerId))
-    .limit(1);
-
-  return result.length > 0 ? result[0] : null;
+  return store.teams.find((t) => t.stripeCustomerId === customerId) ?? null;
 }
 
 export async function updateTeamSubscription(
@@ -55,27 +52,17 @@ export async function updateTeamSubscription(
     subscriptionStatus: string;
   }
 ) {
-  await db
-    .update(teams)
-    .set({
-      ...subscriptionData,
-      updatedAt: new Date()
-    })
-    .where(eq(teams.id, teamId));
+  const team = store.teams.find((t) => t.id === teamId);
+  if (team) {
+    Object.assign(team, subscriptionData, { updatedAt: new Date() });
+  }
 }
 
 export async function getUserWithTeam(userId: number) {
-  const result = await db
-    .select({
-      user: users,
-      teamId: teamMembers.teamId
-    })
-    .from(users)
-    .leftJoin(teamMembers, eq(users.id, teamMembers.userId))
-    .where(eq(users.id, userId))
-    .limit(1);
-
-  return result[0];
+  const user = store.users.find((u) => u.id === userId);
+  if (!user) return undefined;
+  const membership = store.teamMembers.find((m) => m.userId === userId);
+  return { user, teamId: membership?.teamId ?? null };
 }
 
 export async function getActivityLogs() {
@@ -84,19 +71,17 @@ export async function getActivityLogs() {
     throw new Error('User not authenticated');
   }
 
-  return await db
-    .select({
-      id: activityLogs.id,
-      action: activityLogs.action,
-      timestamp: activityLogs.timestamp,
-      ipAddress: activityLogs.ipAddress,
-      userName: users.name
-    })
-    .from(activityLogs)
-    .leftJoin(users, eq(activityLogs.userId, users.id))
-    .where(eq(activityLogs.userId, user.id))
-    .orderBy(desc(activityLogs.timestamp))
-    .limit(10);
+  return store.activityLogs
+    .filter((log) => log.userId === user.id)
+    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
+    .slice(0, 10)
+    .map((log) => ({
+      id: log.id,
+      action: log.action,
+      timestamp: log.timestamp,
+      ipAddress: log.ipAddress,
+      userName: user.name
+    }));
 }
 
 export async function getTeamForUser() {
@@ -105,26 +90,19 @@ export async function getTeamForUser() {
     return null;
   }
 
-  const result = await db.query.teamMembers.findFirst({
-    where: eq(teamMembers.userId, user.id),
-    with: {
-      team: {
-        with: {
-          teamMembers: {
-            with: {
-              user: {
-                columns: {
-                  id: true,
-                  name: true,
-                  email: true
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  });
+  const membership = store.teamMembers.find((m) => m.userId === user.id);
+  const team = membership && store.teams.find((t) => t.id === membership.teamId);
+  if (!team) {
+    return null;
+  }
 
-  return result?.team || null;
+  return {
+    ...team,
+    teamMembers: store.teamMembers
+      .filter((m) => m.teamId === team.id)
+      .map((m) => {
+        const u = store.users.find((x) => x.id === m.userId)!;
+        return { ...m, user: { id: u.id, name: u.name, email: u.email } };
+      })
+  };
 }

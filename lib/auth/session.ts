@@ -3,7 +3,15 @@ import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import { NewUser } from '@/lib/db/schema';
 
-const key = new TextEncoder().encode(process.env.AUTH_SECRET);
+// Signing key for session cookies, read from AUTH_SECRET. If it isn't set,
+// fall back to a fixed demo key so every server agrees with no setup. That
+// fallback is safe only here, because auth is mocked and the demo passwords
+// are public. A real app must set AUTH_SECRET and never keep a key in code.
+const DEMO_SESSION_KEY =
+  '389a04070733b77c8529cd5ce070a39c069a6371d8b0ad8216387a58ffa37f76';
+const key = new TextEncoder().encode(
+  process.env.AUTH_SECRET || DEMO_SESSION_KEY
+);
 const SALT_ROUNDS = 10;
 
 export async function hashPassword(password: string) {
