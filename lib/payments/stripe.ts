@@ -13,7 +13,7 @@ export type UpgradeResult =
   | { ok: true; plan: string; price: number }
   | { ok: false; plan: string; code: number; step: string };
 
-// Called by POST /api/upgrade. STAGED BUG for the demo: upgrading to Plus
+// Called by POST /api/upgrade. STAGED BUG: upgrading to Plus
 // always fails at the payment step with a 500.
 export async function upgradeTeam(
   team: Team,

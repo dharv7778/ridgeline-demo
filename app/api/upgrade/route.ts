@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   }
 
   if (!result.ok) {
-    // Vague on purpose: the customer only sees that something went wrong.
+    // Don't expose internal error details to the customer.
     return Response.json(
       { error: 'Something went wrong', step: result.step },
       { status: result.code }

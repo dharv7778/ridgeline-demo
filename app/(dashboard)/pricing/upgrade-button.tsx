@@ -64,7 +64,8 @@ export function UpgradeButton({
       code: res.status,
       step: typeof body.step === 'string' ? body.step : 'unknown'
     });
-    // Deliberately vague, like the real bug the demo is about.
+    // Show customers a generic message; the details are recorded in the
+    // Upgrade Failed event.
     setError('Something went wrong. Please try again.');
     setPending(false);
   }

@@ -47,7 +47,8 @@ function plain(value: unknown): string {
   return String(value ?? '?').replace(/[\\{}[\]|*_^~!+#?-]/g, '\\$&');
 }
 
-// Facts only: who, plan, the replay, category, their words.
+// Ticket description: customer, plan, replay link, category, and the
+// customer's own words.
 function buildDescription(args: {
   name: string | null;
   email: string;
